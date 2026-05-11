@@ -1,0 +1,237 @@
+import customtkinter as ctk
+from tkinter import messagebox
+import pandas as pd
+import os
+import webbrowser
+
+# --- GENEL AYARLAR ---
+ctk.set_appearance_mode("Dark")
+ctk.set_default_color_theme("blue")
+
+class GirisEkrani(ctk.CTk):
+    def __init__(self):
+        super().__init__()
+        self.title("IBMTAL Çoklu Sınıf Yönetimi")
+        self.geometry("500x650")
+        self.resizable(False, False)
+
+        self.ayarlar_dosyasi = "sistem_ayarlar.txt"
+        self.siniflar = ["Sınıf 1", "Sınıf 2", "Sınıf 3"]
+        self.setup_ui()
+
+    def setup_ui(self):
+        for w in self.winfo_children(): w.destroy()
+
+        ctk.CTkLabel(self, text="IBMTAL AKADEMİK PANEL", font=("Roboto", 24, "bold")).pack(pady=30)
+
+        # Sınıf Seçimi
+        ctk.CTkLabel(self, text="Giriş Yapılacak Bölüm:", font=("Roboto", 12)).pack()
+        self.sel_sinif = ctk.CTkOptionMenu(self, values=self.siniflar, width=250)
+        self.sel_sinif.pack(pady=10)
+
+        # Google Butonu
+        self.btn_google = ctk.CTkButton(self, text="1. ADIM: Google ile Doğrula", command=self.google_verify,
+                                       fg_color="#d32f2f", hover_color="#b71c1c", height=45)
+        self.btn_google.pack(pady=20, padx=50, fill="x")
+
+        # Şifre Girişi
+        self.ent_pass = ctk.CTkEntry(self, placeholder_text="Bölüm Şifresi", show="*", height=45, state="disabled")
+        self.ent_pass.pack(pady=10, padx=50, fill="x")
+
+        self.btn_login = ctk.CTkButton(self, text="SİSTEME GİRİŞ", command=self.login, state="disabled", 
+                                      fg_color="#34495e", height=45)
+        self.btn_login.pack(pady=20, padx=50, fill="x")
+
+        # Dosya yoksa kurulum ekranını aç
+        if not os.path.exists(self.ayarlar_dosyasi):
+            self.show_setup()
+
+    def show_setup(self):
+        # Önceki bileşenleri temizle
+        for w in self.winfo_children(): w.destroy()
+        
+        ctk.CTkLabel(self, text="İLK KURULUM - ŞİFRE PANELİ", font=("Roboto", 20, "bold")).pack(pady=20)
+        
+        self.setup_entries = {}
+        for s in self.siniflar:
+            frame = ctk.CTkFrame(self)
+            frame.pack(pady=5, padx=20, fill="x")
+            ctk.CTkLabel(frame, text=f"{s} Şifresi:").grid(row=0, column=0, padx=10)
+            ent = ctk.CTkEntry(frame, show="*", width=150)
+            ent.grid(row=0, column=1, pady=5)
+            self.setup_entries[s] = ent
+
+        ctk.CTkButton(self, text="AYARLARI KAYDET", command=self.save_setup).pack(pady=20)
+
+    def save_setup(self):
+        # Şifreleri dosyaya "Sınıf Adı:Şifre" şeklinde yaz
+        try:
+            with open(self.ayarlar_dosyasi, "w", encoding="utf-8") as f:
+                for s, ent in self.setup_entries.items():
+                    sifre = ent.get().strip()
+                    if not sifre:
+                        messagebox.showwarning("Hata", f"{s} için şifre girmediniz!")
+                        return
+                    f.write(f"{s}:{sifre}\n")
+            messagebox.showinfo("Başarılı", "Şifreler kaydedildi. Şimdi giriş yapabilirsiniz.")
+            self.setup_ui()
+        except Exception as e:
+            messagebox.showerror("Hata", f"Dosya kaydedilemedi: {e}")
+
+    def google_verify(self):
+        webbrowser.open("https://accounts.google.com")
+        if messagebox.askyesno("Doğrulama", "Google oturumu onaylandı mı?"):
+            self.ent_pass.configure(state="normal")
+            self.btn_login.configure(state="normal", fg_color="#2ecc71")
+            self.btn_google.configure(text="DOĞRULANDI ✓", state="disabled")
+
+    def login(self):
+        selected = self.sel_sinif.get()
+        entered_pass = self.ent_pass.get().strip()
+        
+        if not os.path.exists(self.ayarlar_dosyasi):
+            messagebox.showerror("Hata", "Ayar dosyası bulunamadı!")
+            return
+
+        valid = False
+        try:
+            with open(self.ayarlar_dosyasi, "r", encoding="utf-8") as f:
+                for line in f:
+                    if ":" in line:
+                        sinif, sifre = line.strip().split(":", 1)
+                        if sinif == selected and sifre == entered_pass:
+                            valid = True
+                            break
+            
+            if valid:
+                self.destroy() # Giriş ekranını kapat
+                app = OgrenciOtomasyonu(selected)
+                app.mainloop()
+            else:
+                messagebox.showerror("Hata", f"{selected} için girilen şifre yanlış!")
+        except Exception as e:
+            messagebox.showerror("Sistem Hatası", f"Giriş yapılırken hata oluştu: {e}")
+
+class OgrenciOtomasyonu(ctk.CTk):
+    def __init__(self, sinif_adi):
+        super().__init__()
+        self.sinif_adi = sinif_adi
+        self.title(f"IBMTAL Panel - {self.sinif_adi}")
+        self.geometry("1200x750")
+        
+        # Dosya adındaki boşlukları temizle
+        temiz_isim = "".join([c for c in self.sinif_adi if c.isalnum()])
+        self.file = f"{temiz_isim}_veritabani.xlsx"
+        
+        self.current_ref_no = None 
+        self.load_data()
+        self.build_ui()
+
+    def load_data(self):
+        if os.path.exists(self.file): 
+            self.df = pd.read_excel(self.file)
+        else: 
+            self.df = pd.DataFrame(columns=["Okul No", "Ad", "Soyad", "Bölüm"])
+
+    def build_ui(self):
+        self.sidebar = ctk.CTkFrame(self, width=300, corner_radius=0)
+        self.sidebar.pack(side="left", fill="y")
+        
+        ctk.CTkLabel(self.sidebar, text=self.sinif_adi.upper(), font=("Roboto", 22, "bold"), text_color="#3498db").pack(pady=20)
+
+        self.inputs = {}
+        fields = [("Okul No", "no"), ("Ad", "ad"), ("Soyad", "soyad"), ("Bölüm", "bolum")]
+        for label, key in fields:
+            ctk.CTkLabel(self.sidebar, text=label).pack(anchor="w", padx=30)
+            e = ctk.CTkEntry(self.sidebar, placeholder_text=label)
+            e.pack(fill="x", padx=30, pady=(0, 15))
+            self.inputs[key] = e
+
+        ctk.CTkButton(self.sidebar, text="➕ Kayıt Ekle", fg_color="#27ae60", command=self.add_data).pack(fill="x", padx=30, pady=5)
+        ctk.CTkButton(self.sidebar, text="🔄 Güncelle (Seçili)", fg_color="#2980b9", command=self.update_data).pack(fill="x", padx=30, pady=5)
+        ctk.CTkButton(self.sidebar, text="🗑️ Seçiliyi Sil", fg_color="#c0392b", command=self.delete_data).pack(fill="x", padx=30, pady=5)
+        ctk.CTkButton(self.sidebar, text="🧹 Temizle", fg_color="#7f8c8d", command=self.clear_form).pack(fill="x", padx=30, pady=20)
+
+        self.main_frame = ctk.CTkFrame(self)
+        self.main_frame.pack(side="right", fill="both", expand=True, padx=20, pady=20)
+        
+        import tkinter.ttk as ttk
+        self.tree = ttk.Treeview(self.main_frame, columns=("no", "ad", "soyad", "bolum"), show="headings")
+        for col, text in [("no", "Okul No"), ("ad", "İsim"), ("soyad", "Soyisim"), ("bolum", "Bölüm")]:
+            self.tree.heading(col, text=text)
+            self.tree.column(col, anchor="center", width=150)
+        
+        self.tree.pack(fill="both", expand=True)
+        self.tree.bind("<<TreeviewSelect>>", self.on_select)
+        self.refresh_table()
+
+    def refresh_table(self):
+        for i in self.tree.get_children(): self.tree.delete(i)
+        for _, row in self.df.iterrows(): self.tree.insert("", "end", values=list(row))
+
+    def add_data(self):
+        new_row = { "Okul No": self.inputs["no"].get().strip(), "Ad": self.inputs["ad"].get().strip(), 
+                   "Soyad": self.inputs["soyad"].get().strip(), "Bölüm": self.inputs["bolum"].get().strip() }
+        
+        if not new_row["Okul No"]:
+            return messagebox.showwarning("Hata", "Okul No boş olamaz!")
+        
+        if str(new_row["Okul No"]) in self.df["Okul No"].astype(str).values:
+            return messagebox.showerror("Hata", "Bu Okul Numarası zaten var!")
+
+        self.df = pd.concat([self.df, pd.DataFrame([new_row])], ignore_index=True)
+        self.save_and_refresh()
+
+    def update_data(self):
+        if self.current_ref_no is None:
+            return messagebox.showwarning("Hata", "Önce listeden bir öğrenci seçin!")
+
+        idx = self.df[self.df["Okul No"].astype(str) == str(self.current_ref_no)].index
+        
+        if len(idx) > 0:
+            yeni_no = self.inputs["no"].get().strip()
+            # Numara değişmişse, yeni numaranın başkasında olup olmadığını kontrol et
+            if yeni_no != str(self.current_ref_no) and yeni_no in self.df["Okul No"].astype(str).values:
+                return messagebox.showerror("Hata", "Bu yeni numara başka bir öğrenciye ait!")
+
+            self.df.at[idx[0], "Okul No"] = yeni_no
+            self.df.at[idx[0], "Ad"] = self.inputs["ad"].get().strip()
+            self.df.at[idx[0], "Soyad"] = self.inputs["soyad"].get().strip()
+            self.df.at[idx[0], "Bölüm"] = self.inputs["bolum"].get().strip()
+            
+            self.save_and_refresh()
+            messagebox.showinfo("Başarılı", "Güncelleme tamamlandı.")
+        else:
+            messagebox.showerror("Hata", "Kayıt bulunamadı.")
+
+    def delete_data(self):
+        sel = self.tree.selection()
+        if not sel: return
+        val = self.tree.item(sel[0])["values"][0]
+        self.df = self.df[self.df["Okul No"].astype(str) != str(val)]
+        self.save_and_refresh()
+
+    def on_select(self, event):
+        sel = self.tree.selection()
+        if sel:
+            d = self.tree.item(sel[0])["values"]
+            self.current_ref_no = d[0] 
+            for i, k in enumerate(["no", "ad", "soyad", "bolum"]):
+                self.inputs[k].delete(0, 'end')
+                self.inputs[k].insert(0, d[i])
+
+    def clear_form(self):
+        self.current_ref_no = None
+        for e in self.inputs.values(): e.delete(0, 'end')
+
+    def save_and_refresh(self):
+        try:
+            self.df.to_excel(self.file, index=False)
+            self.refresh_table()
+            self.clear_form()
+        except Exception as e:
+            messagebox.showerror("Dosya Hatası", f"Excel'e kaydedilemedi: {e}")
+
+if __name__ == "__main__":
+    app = GirisEkrani()
+    app.mainloop()
